@@ -49,6 +49,9 @@ namespace tictactoe02
             }
         }
 
+        private const int BoardTopOffset = 7;
+        private const string ClearLine = "                    ";
+
         private static void beginGame(int gameMode)
         {
             Board gameBoard = new Board();
@@ -57,14 +60,20 @@ namespace tictactoe02
             int x = 0;
             int y = 0;
 
+            // Initial full render
+            Console.Clear();
+            Console.WriteLine("УПРАВЛЕНИЕ:\nArrows - переместиться\nSpace - сделать ход\nEsc - сброс\n\n");
+
             while (true)
             {
-                Console.Clear();
-                Console.WriteLine("УПРАВЛЕНИЕ:\nArrows - переместиться\nSpace - сделать ход\nEsc - сброс\n\n");
-                Console.WriteLine("Ход для {0}:\n", gameBoard.TurnX ? "КРЕСТИКА" : "НОЛИКА");
+                // Update turn indicator using cursor positioning
+                Console.SetCursorPosition(0, 5);
+                Console.Write(gameBoard.TurnX ? "Ход для КРЕСТИКА:" : "Ход для НОЛИКА: ");
 
+                // Render board with cursor positioning
                 for (int i = 0; i < 3; i++)
                 {
+                    Console.SetCursorPosition(0, BoardTopOffset + i);
                     for (int j = 0; j < 3; j++)
                     {
                         if (i == y && j == x)
@@ -76,16 +85,19 @@ namespace tictactoe02
                         Console.Write($" {gameBoard[i, j]} ");
                         Console.ResetColor();
                     }
-                    Console.WriteLine();
                 }
 
+                // Update status line
+                Console.SetCursorPosition(0, BoardTopOffset + 3);
                 Board.State state = gameBoard.GetState;
                 if (state == Board.State.ZeroWins)
-                    Console.WriteLine("НОЛИКИ ПОБЕДИЛИ!!!");
+                    Console.Write("НОЛИКИ ПОБЕДИЛИ!!!");
                 else if (state == Board.State.CrossWins)
-                    Console.WriteLine("КРЕСТИКИ ПОБЕДИЛИ!!!");
+                    Console.Write("КРЕСТИКИ ПОБЕДИЛИ!!!");
                 else if (state == Board.State.Friedship)
-                    Console.WriteLine("НИЧЬЯ!");
+                    Console.Write("НИЧЬЯ!              ");
+                else
+                    Console.Write(ClearLine);
 
                 // обработка клавиш
                 var key = Console.ReadKey(true).Key;
@@ -131,15 +143,21 @@ namespace tictactoe02
                 None, CrossWins, ZeroWins, Friedship
             }
 
-            public State GetState => getBoardState();
+            public State GetState => _cachedState;
             public bool TurnX { get; private set; }
             public bool WithBot { get; private set; }
 
             private char[,] _board;
+            private State _cachedState;
+            private int _emptyCount;
 
             private const char X = 'X';
             private const char O = 'O';
             private const char EMPTY = '-';
+
+            // Pre-calculated win condition constants
+            private const int XXX = X * 3; // 264
+            private const int OOO = O * 3; // 237
 
             private Random _rand = new Random();
 
@@ -155,6 +173,8 @@ namespace tictactoe02
 
                 TurnX = beginFromX;
                 WithBot = withBot;
+                _cachedState = State.None;
+                _emptyCount = 9;
             }
 
             public void Turn(int x, int y)
@@ -162,34 +182,33 @@ namespace tictactoe02
                 if (x < 0 || x > 2) return;
                 if (y < 0 || y > 2) return;
                 if (_board[y, x] != EMPTY) return;
-                if (GetState != State.None) return;
+                if (_cachedState != State.None) return;
 
                 _board[y, x] = TurnX ? X : O;
                 TurnX = !TurnX;
+                _emptyCount--;
+                UpdateState();
             }
 
             public void TurnBot()
             {
-                int cell = _rand.Next(9);
+                if (_cachedState != State.None || _emptyCount == 0) return;
 
+                // Collect empty cells and pick randomly
+                int[] emptyCells = new int[_emptyCount];
+                int idx = 0;
                 for (int i = 0; i < 9; i++)
                 {
-                    int x = cell % 3;
-                    int y = cell / 3;
-                    if (_board[y, x] == EMPTY)
-                    {
-                        Turn(x, y);
-                        break;
-                    }
-                    cell = ++cell % 9;
+                    if (_board[i / 3, i % 3] == EMPTY)
+                        emptyCells[idx++] = i;
                 }
+
+                int cell = emptyCells[_rand.Next(_emptyCount)];
+                Turn(cell % 3, cell / 3);
             }
 
-            private State getBoardState()
+            private void UpdateState()
             {
-                int XXX = X * 3;
-                int OOO = O * 3;
-
                 for (int i = 0; i < 3; i++)
                 {
                     // строка
@@ -198,25 +217,41 @@ namespace tictactoe02
                     // колонка
                     int resCol = _board[0, i] + _board[1, i] + _board[2, i];
 
-                    if (resRow == XXX || resCol == XXX) return State.CrossWins;
-                    else if (resRow == OOO || resCol == OOO) return State.ZeroWins;
+                    if (resRow == XXX || resCol == XXX)
+                    {
+                        _cachedState = State.CrossWins;
+                        return;
+                    }
+                    if (resRow == OOO || resCol == OOO)
+                    {
+                        _cachedState = State.ZeroWins;
+                        return;
+                    }
                 }
 
                 //диагонали
                 int d1 = _board[0, 0] + _board[1, 1] + _board[2, 2];
                 int d2 = _board[2, 0] + _board[1, 1] + _board[0, 2];
 
-                if (d1 == XXX || d2 == XXX) return State.CrossWins;
-                else if (d1 == OOO || d2 == OOO) return State.ZeroWins;
-
-
-                // нет победы, но остались пустые  места
-                for (int i = 0; i < 9; i++)
-                    if (_board[i / 3, i % 3] == EMPTY) return State.None;
+                if (d1 == XXX || d2 == XXX)
+                {
+                    _cachedState = State.CrossWins;
+                    return;
+                }
+                if (d1 == OOO || d2 == OOO)
+                {
+                    _cachedState = State.ZeroWins;
+                    return;
+                }
 
                 // нет победы и нет пустых мест
-                return State.Friedship;
+                if (_emptyCount == 0)
+                {
+                    _cachedState = State.Friedship;
+                    return;
+                }
 
+                _cachedState = State.None;
             }
 
         }
